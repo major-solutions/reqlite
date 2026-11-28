@@ -1109,6 +1109,19 @@ def test_oracle_59_gateway_secrets_never_appear_in_an_error(
     assert "at gateway" in str(e.value), "the rest of the cause is kept"
 
 
+@pytest.mark.parametrize("setup,kw,secret", [
+    ({"GW": GW_SECRET}, {"url": GW_URL, "key_env": "GW", "header": "x-gw"}, GW_SECRET),
+    ({"ANTHROPIC_BASE_URL": GW_URL, "ANTHROPIC_AUTH_TOKEN": GW_TOKEN}, {}, GW_TOKEN),
+])
+def test_oracle_59b_gateway_secrets_never_appear_in_a_repr(monkeypatch, setup, kw, secret):
+    for var, value in setup.items():
+        monkeypatch.setenv(var, value)
+    gw = _gw(**kw)
+    req = ReviewRequest(graph_dir="g", item_id="SRC-001", api_key=None, gateway=gw)
+    assert secret not in repr(gw) and secret not in repr(req)
+    assert "http" in repr(gw), "the kind stays visible"
+
+
 def test_oracle_60_gateway_model_comes_from_the_environment(tmp_path, monkeypatch):
     graph = _project(tmp_path)
     monkeypatch.setenv("ANTHROPIC_BASE_URL", GW_URL)

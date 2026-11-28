@@ -91,6 +91,18 @@ def test_only_copilot_invocations_exempt_only_the_copilot_sdk():
     assert len({date for line in copilot for _, date in EXEMPTION.findall(line)}) == 1
 
 
+def test_only_the_copilot_form_installs_the_copilot_extra():
+    """#151: key and gateway mode must not pay for copilot mode: no Copilot SDK, no
+    cooldown exemption, no uv new enough to know the exemption flag. A skill invocation
+    installs the copilot extra exactly when it passes --copilot."""
+    lines = [line for _, line in _skill_invocations()]
+    for line in lines:
+        installs = bool(re.search(r"\[[^\]]*copilot[^\]]*\]\"", line))
+        assert installs == (" --copilot" in line), line
+    plain = [line for line in lines if "[review]" in line]
+    assert len(plain) >= 3, "test premise: review, consistency and check-ruleset keep a plain form"
+
+
 def test_hooks_are_shell_form_with_the_plugin_root_quoted():
     """Clients older than Claude Code 2.1.139, and VS Code's agents, drop exec-form `args`
     and ran bare `uvx`, whose exit 2 blocked every Bash call (issues #78, #85). A shell-form

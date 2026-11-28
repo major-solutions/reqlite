@@ -424,6 +424,33 @@ def test_oracle_23_missing_copilot_extra_warns_naming_it(tmp_path, monkeypatch):
     assert line.startswith("[warn]") and "[copilot]" in line
 
 
+@pytest.mark.parametrize("value, says", [(COPILOT_TOKEN, "is set"), (None, "not set")])
+def test_oracle_23c_without_the_extra_the_token_is_still_reported(tmp_path, monkeypatch,
+                                                                   value, says):
+    """#151: the skill checks in the plain form and installs the extra only for copilot
+    mode, so the line must say whether the extra is the only gap."""
+    import sys
+    monkeypatch.setitem(sys.modules, "copilot", None)
+    if value:
+        monkeypatch.setenv("REQLITE_GITHUB_TOKEN", value)
+    result = runner.invoke(app, ["doctor", str(_healthy(tmp_path))])
+    line = _copilot_line(result.output)
+    assert line.startswith("[warn]") and "[copilot]" in line
+    assert f"REQLITE_GITHUB_TOKEN {says}" in line
+    assert COPILOT_TOKEN not in result.output
+
+
+def test_oracle_23c_without_the_extra_a_refusal_still_wins(tmp_path, monkeypatch):
+    import sys
+
+    import reqlite.copilot as C
+    monkeypatch.setitem(sys.modules, "copilot", None)
+    monkeypatch.setenv("COPILOT_CLI_PATH", "/elsewhere/copilot")
+    result = runner.invoke(app, ["doctor", str(_healthy(tmp_path))])
+    line = _copilot_line(result.output)
+    assert line.startswith("[warn]") and C.copilot_refusal() in line
+
+
 def test_oracle_23_token_set_is_ok_with_versions_never_the_value(tmp_path, monkeypatch):
     _copilot_present(monkeypatch)
     monkeypatch.setenv("REQLITE_GITHUB_TOKEN", COPILOT_TOKEN)

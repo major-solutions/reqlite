@@ -46,11 +46,12 @@ class Gateway:
     """The provider an environment already routes Claude through (#86), as the review
     process gets it. Built by ``gateway_from_env``. ``kind`` is ``http``, ``bedrock`` or
     ``vertex``; ``env`` overlays the inherited environment in the child; ``secrets`` are
-    the credential values scrubbed from every error."""
+    the credential values scrubbed from every error. Both are kept out of the repr, so a
+    request printed in a traceback or a log does not carry them (ORACLES-REVIEW 59b)."""
 
     kind: str
-    env: dict = field(default_factory=dict)
-    secrets: tuple = ()
+    env: dict = field(default_factory=dict, repr=False)
+    secrets: tuple = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)

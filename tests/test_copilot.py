@@ -36,8 +36,8 @@ class _AuthType(enum.Enum):
 
 class _Runtime:
     @staticmethod
-    def for_spawned_stdio(*, base_directory, working_directory=None):
-        return {"stdio": base_directory, "cwd": working_directory}
+    def for_spawned_stdio(*, base_directory, working_directory=None, env=None):
+        return {"stdio": base_directory, "cwd": working_directory, "env": env}
 
 
 def _usage(**kw):
@@ -48,7 +48,8 @@ _PRICES = {"input_price": 400.0, "output_price": 2000.0, "cache_read_price": 20.
            "cache_write_price": 500.0, "cache_write1_h_price": 800.0}
 
 
-def _model(model_id=MODEL, *, long=None, default_budget=200_000, priced=True):
+def _model(model_id=MODEL, *, long=None, default_budget=200_000, priced=True,
+           multiplier=None):
     """A ``list_models`` entry. ``long``: None for no long-context tier, "same" for prices
     equal to the default tier's, "dearer" for higher ones."""
     base = _PRICES if priced else {k: None for k in _PRICES}
@@ -62,7 +63,7 @@ def _model(model_id=MODEL, *, long=None, default_budget=200_000, priced=True):
     return SimpleNamespace(
         id=model_id, name=model_id,
         capabilities=SimpleNamespace(limits=SimpleNamespace(max_prompt_tokens=default_budget)),
-        billing=SimpleNamespace(multiplier=15.0, token_prices=prices))
+        billing=SimpleNamespace(multiplier=multiplier, token_prices=prices))
 
 
 class FakeSDK:
@@ -297,6 +298,11 @@ def test_oracle_69_the_measured_isolated_session_is_built(monkeypatch):
     assert ck["runtime"]["cwd"] == sdk.session_kwargs["working_directory"], \
         "the runtime process must not start in the caller's directory"
 
+
+def test_oracle_69b_the_runtime_inherits_the_environment_as_measured(monkeypatch):
+    _, sdk = _call(monkeypatch)
+    assert sdk.client_kwargs["runtime"]["env"] is None
+
     sk = dict(sdk.session_kwargs)
     sk.pop("working_directory")
     assert sk == ISOLATED
@@ -341,6 +347,52 @@ def test_oracle_71_who_paid_names_the_login(monkeypatch, capsys):
     _call(monkeypatch, FakeSDK(login="octo-user"))
     err = capsys.readouterr().err
     assert "octo-user" in err and TOKEN not in err
+
+
+def _usage_line(capsys):
+    return next(l for l in capsys.readouterr().err.splitlines() if "usage" in l)
+
+
+def test_oracle_71b_usage_is_reported_per_call(monkeypatch, capsys):
+    usage = [_usage(input_tokens=12345, output_tokens=1234, cache_read_tokens=100, cost=15.0,
+                    copilot_usage=SimpleNamespace(total_nano_aiu=21_400_000_000))]
+    _call(monkeypatch, FakeSDK(usage=usage))
+    line = _usage_line(capsys)
+    for part in ("1 request", "15 premium", "12,345 in", "1,234 out", "100 cached",
+                 "21.4 credits"):
+        assert part in line, (part, line)
+
+
+def test_oracle_71b_premium_falls_back_to_the_listing_multiplier(monkeypatch, capsys):
+    """Live, the listing's multiplier was None (PR #153 review); the event's cost is the
+    figure. Only without it does the listing count."""
+    _call(monkeypatch, FakeSDK(models=[_model(multiplier=15.0)]))
+    assert "15 premium" in _usage_line(capsys)
+
+
+def test_oracle_71b_no_premium_figure_without_cost_or_multiplier(monkeypatch, capsys):
+    _call(monkeypatch)
+    assert "premium" not in _usage_line(capsys)
+
+
+def test_oracle_71c_a_refused_answer_still_reports_payer_and_usage(monkeypatch, capsys):
+    """Billed is billed: a filtered, cut-off or other-model answer is refused, but the
+    call was paid for (PR #153 review)."""
+    with pytest.raises(ReviewError):
+        _call(monkeypatch, FakeSDK(usage=[_usage(finish_reason="length", cost=15.0)]))
+    err = capsys.readouterr().err
+    assert "billed to" in err and "15 premium" in err
+
+
+def test_oracle_71b_usage_without_cost_data_omits_credits(monkeypatch, capsys):
+    _call(monkeypatch, FakeSDK(usage=[_usage(input_tokens=10, output_tokens=5)]))
+    line = next(l for l in capsys.readouterr().err.splitlines() if "usage" in l)
+    assert "10 in" in line and "credits" not in line
+
+
+def test_oracle_71b_usage_goes_to_stderr_only(monkeypatch, capsys):
+    text, _ = _call(monkeypatch)
+    assert "usage" not in capsys.readouterr().out and "usage" not in text
 
 
 def test_oracle_71_without_a_login_it_is_an_installation_token(monkeypatch, capsys):

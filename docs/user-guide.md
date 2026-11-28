@@ -102,7 +102,7 @@ the engine for you. Every command also works directly from the terminal, without
 through a pinned release:
 
 ```bash
-uvx --from "git+https://github.com/major-solutions/reqlite@v0.1.8" reqlite <command>
+uvx --from "git+https://github.com/major-solutions/reqlite@v0.1.9" reqlite <command>
 ```
 
 The plugin's own copy lives in Claude Code's plugin cache under a path that changes with
@@ -488,7 +488,9 @@ the workflow's own `GITHUB_TOKEN` bills the organisation that owns the repositor
 same way Copilot's own pull-request reviews do.
 
 - **Install the extra.** Copilot mode needs `reqlite[copilot]`, which is separate from
-  `reqlite[review]`. The first run downloads the Copilot runtime (about 200 MB).
+  `reqlite[review]`. The first run downloads the Copilot runtime (about 200 MB). Through
+  the plugin, copilot mode needs uv 0.8.4 or newer (`uv self update`); key and gateway
+  mode do not.
 - **The token comes from `REQLITE_GITHUB_TOKEN`,** or from the variable
   `--copilot-token-env NAME` names. reqlite does not read `GH_TOKEN` or `GITHUB_TOKEN`
   by default, because those also change how `gh` and other tools sign in. In a workflow,
@@ -522,8 +524,9 @@ same way Copilot's own pull-request reviews do.
   skills or hooks. Before anything is billed, reqlite checks that the runtime signed in
   with the token you gave, and that the session really has no MCP server and no tool. A
   filtered or cut-off answer, or one from a different model, is reported as a failure
-  instead of being shown as findings. reqlite prints who paid on stderr: your account,
-  or, for a workflow token, the organisation.
+  instead of being shown as findings. reqlite prints who paid on stderr (your account,
+  or, for a workflow token, the organisation) and what the call used: requests at the
+  model's premium multiplier, tokens, and credits.
 - **Cost.** Copilot bills each review as a premium request at the model's multiplier,
   plus credits by tokens. Large consistency chains cost the most.
 - `reqlite doctor` has a `copilot review` line (pass it `--copilot-token-env` if you use
@@ -816,7 +819,7 @@ test.
 
   ```sh
   #!/bin/sh
-  exec uvx --quiet --from "git+https://github.com/major-solutions/reqlite@v0.1.8" \
+  exec uvx --quiet --from "git+https://github.com/major-solutions/reqlite@v0.1.9" \
     --exclude-newer 2026-11-21 reqlite check --staged graph
   ```
 

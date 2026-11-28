@@ -215,13 +215,17 @@ async def _review(client, cwd: Path, prompt: str, options: dict, timeout_s: floa
         session.on(lambda event: usage.append(event.data)
                    if _event_type(event) == "assistant.usage" else None)
         message = await session.send_and_wait(prompt, timeout=float(timeout_s))
+        # Billed is billed: who paid and what it used are reported before the answer is
+        # judged, so a refused answer still shows its cost (ORACLES-REVIEW 71c).
+        if usage:
+            _report_payer(login)
+            _report_usage(usage, entry)
         _check_completion(usage, model)
     finally:
         try:
             await session.disconnect()
         except Exception:
             pass
-    _report_payer(login)
     return getattr(getattr(message, "data", None), "content", None) or ""
 
 
@@ -325,6 +329,32 @@ def _check_completion(usage: list, model: str) -> None:
         if reason != _COMPLETE:
             raise ReviewError(f"the answer is incomplete: it finished with {reason!r}, not "
                               f"{_COMPLETE!r}. Its result is discarded.")
+
+
+def _report_usage(usage: list, entry) -> None:
+    """What the call used, on stderr (ORACLES-REVIEW 71b, #150): requests and premium
+    requests, tokens, and credits from the runtime's own cost figure
+    (``copilot_usage.total_nano_aiu``, 10^9 per credit) when it reports one. Premium
+    requests come from each event's ``cost`` (experimental in SDK 2.0.4; 15 per
+    ``claude-opus-5.5`` call in #145); the listing's multiplier, None when checked live,
+    is only the fallback."""
+    def total(field):
+        return sum(getattr(u, field, None) or 0 for u in usage)
+
+    costs = [getattr(u, "cost", None) for u in usage]
+    multiplier = getattr(getattr(entry, "billing", None), "multiplier", None)
+    if any(c is not None for c in costs):
+        premium = sum(c or 0 for c in costs)
+    else:
+        premium = multiplier * len(usage) if multiplier else None
+    parts = [f"{len(usage)} request{'s' if len(usage) != 1 else ''}"
+             + (f" ({premium:g} premium)" if premium is not None else ""),
+             f"{total('input_tokens'):,} in / {total('output_tokens'):,} out tokens"
+             + (f" ({total('cache_read_tokens'):,} cached)" if total('cache_read_tokens') else "")]
+    nano = [getattr(getattr(u, "copilot_usage", None), "total_nano_aiu", None) for u in usage]
+    if any(n is not None for n in nano):
+        parts.append(f"{sum(n or 0 for n in nano) / 1e9:.1f} credits")
+    sys.stderr.write(f"reqlite: Copilot usage: {', '.join(parts)}.\n")
 
 
 def _report_payer(login: str | None) -> None:

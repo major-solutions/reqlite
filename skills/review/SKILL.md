@@ -31,7 +31,9 @@ Three credentials can pay. **Offer the key first**: it is the default.
 
 Run `reqlite doctor` (below) **before** asking. It has a line for each: `key review`,
 `gateway review` and `copilot review`. Offer only the modes whose line is `[ok]`; a
-`[warn]` line says why that mode cannot run. If none is `[ok]`, no inferential check can
+`[warn]` line says why that mode cannot run. One exception: doctor runs in the plain form,
+which does not install the copilot extra, so offer copilot mode too when its line says
+only that the `[copilot]` extra is not installed and the token variable is set. If none is `[ok]`, no inferential check can
 run here: say so and why, do not ask about billing or plan runs, and offer what does run
 here, the algorithmic commands of the `reqlite` skill. The key line checks only that the
 variable is set; the gateway line names the gateway's kind and model but does not contact
@@ -80,15 +82,24 @@ creates on GitHub and stores in `REQLITE_GITHUB_TOKEN` the same way.
 ## Run it
 
 ```
-uvx --from "${CLAUDE_PLUGIN_ROOT}[review,copilot]" --exclude-newer 2026-11-21 --exclude-newer-package microsoft-copilot-sdk=2026-11-28 reqlite review <ITEM-ID> [graph_dir] [--api-key-env NAME | --gateway | --copilot]
+uvx --from "${CLAUDE_PLUGIN_ROOT}[review]" --exclude-newer 2026-11-21 reqlite review <ITEM-ID> [graph_dir] [--api-key-env NAME | --gateway]
+uvx --from "${CLAUDE_PLUGIN_ROOT}[copilot]" --exclude-newer 2026-11-21 --exclude-newer-package microsoft-copilot-sdk=2026-11-28 reqlite review <ITEM-ID> [graph_dir] --copilot [--copilot-token-env NAME]
 ```
 
 - If `uvx` is not found, stop and tell the user reqlite needs uv
   (https://docs.astral.sh/uv/).
-- If you have not yet, run `reqlite doctor` first (same invocation, command `doctor`; add
+- **Two forms.** The first line is for key and gateway mode. The second is for copilot
+  mode only: it installs the copilot extra and exempts the Copilot SDK from the dependency
+  cutoff, and needs uv 0.8.4 or newer. If uv reports `--exclude-newer-package` as an
+  unknown argument, tell the user to update uv (`uv self update`); key and gateway mode
+  are unaffected.
+- If you have not yet, run `reqlite doctor` first (the plain form, command `doctor`; add
   `--api-key-env NAME` if the key is in another variable, the `--gateway-…` options the
   review will use, or `--copilot-token-env NAME`) and stop on any `[fail]`. The chosen
-  mode's line must show `[ok]`, and for key and gateway mode the review extra too.
+  mode's line must show `[ok]`, and for key and gateway mode the review extra too. When
+  the user picks copilot mode, run doctor once more in the copilot form; its copilot line
+  must then show `[ok]`. Its `[warn] review extra` line is expected there, since that form
+  installs the copilot extra alone, and does not block copilot mode.
 - **Never change environment variables to get past a refusal.** If the review refuses
   because the environment routes elsewhere (a gateway, a cloud provider, another
   account's token, a Copilot runtime other than the pinned one), that routing is the
@@ -153,7 +164,8 @@ Every item finding inherits the ruleset's defects, so check a new or changed rul
 before trusting item reviews on it.
 
 ```
-uvx --from "${CLAUDE_PLUGIN_ROOT}[review,copilot]" --exclude-newer 2026-11-21 --exclude-newer-package microsoft-copilot-sdk=2026-11-28 reqlite check-ruleset [graph_dir] [--api-key-env NAME | --gateway | --copilot]
+uvx --from "${CLAUDE_PLUGIN_ROOT}[review]" --exclude-newer 2026-11-21 reqlite check-ruleset [graph_dir] [--api-key-env NAME | --gateway]
+uvx --from "${CLAUDE_PLUGIN_ROOT}[copilot]" --exclude-newer 2026-11-21 --exclude-newer-package microsoft-copilot-sdk=2026-11-28 reqlite check-ruleset [graph_dir] --copilot [--copilot-token-env NAME]
 ```
 
 - It runs the free deterministic half first (prompt files, `id_pattern`, prefix rules,
@@ -185,7 +197,8 @@ stale references and gaps. The categories come from the project's consistency pr
 (`ruleset.json` → `prompts.consistency`).
 
 ```
-uvx --from "${CLAUDE_PLUGIN_ROOT}[review,copilot]" --exclude-newer 2026-11-21 --exclude-newer-package microsoft-copilot-sdk=2026-11-28 reqlite consistency <ITEM-ID> [graph_dir] [--api-key-env NAME | --gateway | --copilot] [--depth N]
+uvx --from "${CLAUDE_PLUGIN_ROOT}[review]" --exclude-newer 2026-11-21 reqlite consistency <ITEM-ID> [graph_dir] [--api-key-env NAME | --gateway] [--depth N]
+uvx --from "${CLAUDE_PLUGIN_ROOT}[copilot]" --exclude-newer 2026-11-21 --exclude-newer-package microsoft-copilot-sdk=2026-11-28 reqlite consistency <ITEM-ID> [graph_dir] --copilot [--copilot-token-env NAME] [--depth N]
 ```
 
 - **Review the chain's items first.** A contradiction between a sound item and a badly

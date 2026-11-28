@@ -1276,28 +1276,35 @@ def doctor_cmd(
 
     try:
         copilot_mod.load_sdk()
+        extra = True
     except review_mod.MissingExtraError:
+        extra = False
+    token_var = copilot_token_env or copilot_mod.DEFAULT_TOKEN_ENV
+    # Presence only, as for the key: this output lands in the agent's transcript.
+    token_set = bool((os.environ.get(token_var) or "").strip())
+    reason = copilot_mod.copilot_refusal()
+    if reason:
         warn("copilot review",
-             f"unavailable — the [copilot] extra is not installed: {copilot_mod.INSTALL_HINT}")
-    else:
+             f"refused here: {reason}. Copilot-billed inferential checks (--copilot) "
+             "cannot run in this environment; algorithmic analysis is unaffected.")
+    elif not extra:
+        # Reported with the token, so a caller that installs the extra only for copilot
+        # mode can tell whether the extra is the only gap (#151).
+        warn("copilot review",
+             f"the [copilot] extra is not installed in this environment "
+             f"({copilot_mod.INSTALL_HINT}); {token_var} "
+             f"{'is set' if token_set else 'not set'}")
+    elif token_set:
         sdk, runtime = copilot_mod.sdk_versions()
-        token_var = copilot_token_env or copilot_mod.DEFAULT_TOKEN_ENV
-        reason = copilot_mod.copilot_refusal()
-        if reason:
-            warn("copilot review",
-                 f"refused here: {reason}. Copilot-billed inferential checks (--copilot) "
-                 "cannot run in this environment; algorithmic analysis is unaffected.")
-        elif (os.environ.get(token_var) or "").strip():
-            # Presence only, as for the key: this output lands in the agent's transcript.
-            ok("copilot review",
-               f"{token_var} is set (the token itself is not checked); Copilot SDK {sdk}, "
-               f"runtime {runtime}. Billed to the token's account, or to the organisation "
-               "for an installation token")
-        else:
-            warn("copilot review",
-                 f"{token_var} is not set, so --copilot will refuse. Set it outside this "
-                 "session and restart, or pass --copilot-token-env NAME for another "
-                 "variable.")
+        ok("copilot review",
+           f"{token_var} is set (the token itself is not checked); Copilot SDK {sdk}, "
+           f"runtime {runtime}. Billed to the token's account, or to the organisation "
+           "for an installation token")
+    else:
+        warn("copilot review",
+             f"{token_var} is not set, so --copilot will refuse. Set it outside this "
+             "session and restart, or pass --copilot-token-env NAME for another "
+             "variable.")
 
     typer.echo("")
     if failures:
