@@ -25,6 +25,7 @@ from reqlite.compile import compile_subgraph, foundation_chain
 from reqlite.parse import parse_findings
 from reqlite.review import (
     DEFAULT_MODEL,
+    Copilot,
     Gateway,
     ReviewError,
     _dispatch,
@@ -37,7 +38,7 @@ from reqlite.review import (
 @dataclass(frozen=True)
 class ConsistencyRequest:
     """Credential rules as ``ReviewRequest`` (SRC-072): exactly one of ``api_key``,
-    ``use_subscription`` and ``gateway``. ``depth`` bounds the chain in reference hops; None is the full
+    ``use_subscription``, ``gateway`` and ``copilot``. ``depth`` bounds the chain in reference hops; None is the full
     transitive chain (FR-022). ``timeout_s``: the input is a whole chain, not one item;
     measured 41–232 s per call, the slowest on this graph's largest chain (61 items),
     three running at once (ORACLES-CONSISTENCY 26)."""
@@ -50,6 +51,7 @@ class ConsistencyRequest:
     max_tokens: int = 16384
     use_subscription: bool = False
     gateway: Gateway | None = None
+    copilot: Copilot | None = None
     timeout_s: float = 600
 
 

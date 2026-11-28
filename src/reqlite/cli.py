@@ -570,17 +570,23 @@ _GATEWAY_KEY_ENV_HELP = ("With --gateway: read the gateway's key from this envir
                          "variable. Takes the variable's name, never the key.")
 _GATEWAY_HEADER_HELP = ("With --gateway-key-env: the header that carries the key. "
                         "Default: Authorization (a bearer token).")
+_COPILOT_HELP = ("Pay with a GitHub token through the GitHub Copilot SDK (the [copilot] "
+                 "extra). An organisation's GITHUB_TOKEN bills the organisation.")
+_COPILOT_TOKEN_ENV_HELP = ("With --copilot: read the token from this environment variable "
+                           "instead of REQLITE_GITHUB_TOKEN. Takes the variable's name, "
+                           "never the token.")
 
 
 def _credential(subscription: bool, api_key_env: str | None,
                 gateway: tuple = (False, None, None, None), model: str | None = None,
-                hint: str = "") -> dict:
+                hint: str = "", copilot: tuple = (False, None)) -> dict:
     """The credential and model fields of an inferential request, or exit 1 (DD-037, #86).
 
     Key mode is the default (SRC-072). The key comes only from a variable named here;
     no option takes its value, which would land in the transcript, the shell history and
     the process list. ``gateway`` is (--gateway, --gateway-url, --gateway-key-env,
-    --gateway-header); a gateway needs a model id it resolves.
+    --gateway-header); a gateway needs a model id it resolves. ``copilot`` is (--copilot,
+    --copilot-token-env); Copilot has model ids of its own (#146).
     """
     import os
 
@@ -588,6 +594,11 @@ def _credential(subscription: bool, api_key_env: str | None,
                                 ReviewError, gateway_from_env, key_from_env)
 
     use_gateway, url, key_env, header = gateway
+    use_copilot, token_env = copilot
+    if not use_copilot and token_env:
+        typer.echo("Error: --copilot-token-env applies only with --copilot, which bills the "
+                   "review to a GitHub token; pass it to mean that.", err=True)
+        raise typer.Exit(code=1)
     if not use_gateway and (url or key_env or header):
         typer.echo("Error: --gateway-url, --gateway-key-env and --gateway-header apply only "
                    "with --gateway, which bills the review to a gateway; pass it to mean "
@@ -595,11 +606,21 @@ def _credential(subscription: bool, api_key_env: str | None,
         raise typer.Exit(code=1)
     given = [flag for flag, on in (("--subscription", subscription),
                                    ("--api-key-env", api_key_env),
-                                   ("--gateway", use_gateway)) if on]
+                                   ("--gateway", use_gateway),
+                                   ("--copilot", use_copilot)) if on]
     if len(given) > 1:
         typer.echo(f"Error: {' and '.join(given)} each name a credential; pass one.",
                    err=True)
         raise typer.Exit(code=1)
+    if use_copilot:
+        from reqlite import copilot as copilot_mod
+        try:
+            cp = copilot_mod.copilot_from_env(token_env)
+        except ReviewError as e:
+            typer.echo(f"Error: {e}", err=True)
+            raise typer.Exit(code=1)
+        return {"api_key": None, "use_subscription": False, "copilot": cp,
+                "model": model or copilot_mod.DEFAULT_MODEL}
     if use_gateway:
         try:
             gw = gateway_from_env(url=url, key_env=key_env, header=header)
@@ -641,6 +662,9 @@ def review_cmd(
     gateway_url: str = typer.Option(None, "--gateway-url", help=_GATEWAY_URL_HELP),
     gateway_key_env: str = typer.Option(None, "--gateway-key-env", help=_GATEWAY_KEY_ENV_HELP),
     gateway_header: str = typer.Option(None, "--gateway-header", help=_GATEWAY_HEADER_HELP),
+    copilot: bool = typer.Option(False, "--copilot", help=_COPILOT_HELP),
+    copilot_token_env: str = typer.Option(None, "--copilot-token-env",
+                                          help=_COPILOT_TOKEN_ENV_HELP),
     model: str = typer.Option(None, "--model", help="Override the reviewing model."),
 ):
     """Quality-review one item in an isolated context. Prints findings JSON.
@@ -657,7 +681,8 @@ def review_cmd(
 
     request = ReviewRequest(graph_dir=graph_dir, item_id=item_id, **_credential(
         subscription, api_key_env,
-        (gateway, gateway_url, gateway_key_env, gateway_header), model))
+        (gateway, gateway_url, gateway_key_env, gateway_header), model,
+        copilot=(copilot, copilot_token_env)))
     try:
         result = review_item(request)
     except ReviewError as e:
@@ -681,6 +706,9 @@ def consistency_cmd(
     gateway_url: str = typer.Option(None, "--gateway-url", help=_GATEWAY_URL_HELP),
     gateway_key_env: str = typer.Option(None, "--gateway-key-env", help=_GATEWAY_KEY_ENV_HELP),
     gateway_header: str = typer.Option(None, "--gateway-header", help=_GATEWAY_HEADER_HELP),
+    copilot: bool = typer.Option(False, "--copilot", help=_COPILOT_HELP),
+    copilot_token_env: str = typer.Option(None, "--copilot-token-env",
+                                          help=_COPILOT_TOKEN_ENV_HELP),
     depth: int = typer.Option(
         None, "--depth", min=1,
         help="Reference hops of foundations to include. Default: the full chain.",
@@ -700,7 +728,8 @@ def consistency_cmd(
     from reqlite.review import ReviewError
 
     credential = _credential(subscription, api_key_env,
-                             (gateway, gateway_url, gateway_key_env, gateway_header), model)
+                             (gateway, gateway_url, gateway_key_env, gateway_header), model,
+                             copilot=(copilot, copilot_token_env))
     try:
         result = check_consistency(ConsistencyRequest(
             graph_dir=graph_dir, item_id=item_id, depth=depth, **credential))
@@ -730,6 +759,9 @@ def check_ruleset_cmd(
     gateway_url: str = typer.Option(None, "--gateway-url", help=_GATEWAY_URL_HELP),
     gateway_key_env: str = typer.Option(None, "--gateway-key-env", help=_GATEWAY_KEY_ENV_HELP),
     gateway_header: str = typer.Option(None, "--gateway-header", help=_GATEWAY_HEADER_HELP),
+    copilot: bool = typer.Option(False, "--copilot", help=_COPILOT_HELP),
+    copilot_token_env: str = typer.Option(None, "--copilot-token-env",
+                                          help=_COPILOT_TOKEN_ENV_HELP),
     model: str = typer.Option(None, "--model", help="Override the reviewing model."),
 ):
     """Check the ruleset's own coherence. Prints JSON.
@@ -746,11 +778,12 @@ def check_ruleset_cmd(
     from reqlite.ruleset_check import RulesetCheckRequest, check_ruleset, lint_ruleset
 
     if algorithmic and (subscription or api_key_env or gateway or gateway_url
-                        or gateway_key_env or gateway_header):
+                        or gateway_key_env or gateway_header or copilot
+                        or copilot_token_env):
         typer.echo(
             "Error: choose one mode. --algorithmic runs the deterministic half only and "
             "makes no model call, so it takes no credential (--api-key-env, "
-            "--gateway).",
+            "--gateway, --copilot).",
             err=True,
         )
         raise typer.Exit(code=1)
@@ -758,7 +791,8 @@ def check_ruleset_cmd(
         credential = _credential(
             subscription, api_key_env,
             (gateway, gateway_url, gateway_key_env, gateway_header), model,
-            hint=" --algorithmic runs the deterministic half alone, with no credential.")
+            hint=" --algorithmic runs the deterministic half alone, with no credential.",
+            copilot=(copilot, copilot_token_env))
 
     try:
         if algorithmic:
@@ -1070,6 +1104,11 @@ def doctor_cmd(
     gateway_url: str = typer.Option(None, "--gateway-url", help=_GATEWAY_URL_HELP),
     gateway_key_env: str = typer.Option(None, "--gateway-key-env", help=_GATEWAY_KEY_ENV_HELP),
     gateway_header: str = typer.Option(None, "--gateway-header", help=_GATEWAY_HEADER_HELP),
+    copilot_token_env: str = typer.Option(
+        None, "--copilot-token-env",
+        help="Check this environment variable for the Copilot token instead of "
+             "REQLITE_GITHUB_TOKEN.",
+    ),
     subscription: bool = typer.Option(False, "--subscription", help=_SUBSCRIPTION_HELP,
                                       hidden=True),
 ):
@@ -1229,6 +1268,36 @@ def doctor_cmd(
             f"inferential review unavailable — {review_mod.INSTALL_HINT}. "
             "Algorithmic analysis is unaffected.",
         )
+
+    # --- copilot extra (#146): separate from the review extra, so its own line ---
+    import os
+
+    import reqlite.copilot as copilot_mod
+
+    try:
+        copilot_mod.load_sdk()
+    except review_mod.MissingExtraError:
+        warn("copilot review",
+             f"unavailable — the [copilot] extra is not installed: {copilot_mod.INSTALL_HINT}")
+    else:
+        sdk, runtime = copilot_mod.sdk_versions()
+        token_var = copilot_token_env or copilot_mod.DEFAULT_TOKEN_ENV
+        reason = copilot_mod.copilot_refusal()
+        if reason:
+            warn("copilot review",
+                 f"refused here: {reason}. Copilot-billed inferential checks (--copilot) "
+                 "cannot run in this environment; algorithmic analysis is unaffected.")
+        elif (os.environ.get(token_var) or "").strip():
+            # Presence only, as for the key: this output lands in the agent's transcript.
+            ok("copilot review",
+               f"{token_var} is set (the token itself is not checked); Copilot SDK {sdk}, "
+               f"runtime {runtime}. Billed to the token's account, or to the organisation "
+               "for an installation token")
+        else:
+            warn("copilot review",
+                 f"{token_var} is not set, so --copilot will refuse. Set it outside this "
+                 "session and restart, or pass --copilot-token-env NAME for another "
+                 "variable.")
 
     typer.echo("")
     if failures:

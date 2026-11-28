@@ -76,9 +76,9 @@ class FakeTransport:
         self._raises = raises
         self.calls = []
 
-    def __call__(self, *, prompt, options, api_key, gateway=None):
+    def __call__(self, *, prompt, options, api_key, gateway=None, copilot=None):
         self.calls.append({"prompt": prompt, "options": options, "api_key": api_key,
-                           "gateway": gateway})
+                           "gateway": gateway, "copilot": copilot})
         if self._raises is not None:
             raise self._raises
         return self._response
@@ -484,3 +484,16 @@ def test_oracle_review_62_consistency_takes_gateway(tmp_path, monkeypatch):
     assert r.exit_code == 0, r.output
     assert t.last["gateway"].kind == "http" and t.last["api_key"] is None
     assert t.last["options"]["model"] == "gw-model"
+
+
+def test_oracle_review_80_consistency_takes_copilot(tmp_path, monkeypatch):
+    """ORACLES-REVIEW 80: copilot mode reaches this command's runner too."""
+    import reqlite.copilot as C
+    monkeypatch.setenv("REQLITE_GITHUB_TOKEN", "ghp_test0123456789abcdef")
+    t = FakeTransport(_response())
+    monkeypatch.setattr(C, "load_sdk", lambda: (object, object))
+    monkeypatch.setattr(C, "transport", t)
+    r = _invoke("FR-001", str(_project(tmp_path)), "--copilot")
+    assert r.exit_code == 0, r.output
+    assert t.last["copilot"].token == "ghp_test0123456789abcdef"
+    assert t.last["api_key"] is None and t.last["options"]["model"] == "claude-opus-5.5"

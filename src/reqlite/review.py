@@ -53,6 +53,16 @@ class Gateway:
     secrets: tuple = ()
 
 
+@dataclass(frozen=True)
+class Copilot:
+    """A GitHub token that pays for review through the Copilot SDK (#146, DD-040). Built
+    by ``reqlite.copilot.copilot_from_env``. An organisation's installation token, such as
+    ``GITHUB_TOKEN``, bills the organisation. Kept out of the repr, so a request printed in
+    a traceback or a log does not carry it (ORACLES-REVIEW 68)."""
+
+    token: str = field(repr=False)
+
+
 #: Tools removed from the reviewer's context. A reviewer that can read the repository can
 #: reach the very instruction files ``setting_sources=[]`` excludes, and can load item
 #: bodies that SRC-058's cost model assumes stay out.
@@ -98,8 +108,9 @@ class ReviewRequest:
     require its own credential and must never fall through to whatever subscription happens
     to be logged in, so there is no environment-variable default here. The operator's own
     subscription is an explicit local override — ``use_subscription=True`` — never a
-    fallback; so is the gateway the environment routes through (``gateway``, #86).
-    Exactly one of the three must be given."""
+    fallback; so is the gateway the environment routes through (``gateway``, #86), and a
+    GitHub token through the Copilot SDK (``copilot``, #146). Exactly one of the four must
+    be given."""
 
     graph_dir: str
     item_id: str
@@ -108,6 +119,7 @@ class ReviewRequest:
     max_tokens: int = 16384
     use_subscription: bool = False
     gateway: Gateway | None = None
+    copilot: Copilot | None = None
 
 
 @dataclass
@@ -491,16 +503,16 @@ def key_from_env(name: str) -> str:
     return value
 
 
-def _remove_stale_config_dirs() -> None:
-    """Remove gateway config directories older than a day: a run killed hard never
-    reaches its own cleanup. Younger ones may belong to a review still running
-    (ORACLES-REVIEW 56b)."""
+def _remove_stale_config_dirs(prefix: str = _CONFIG_DIR_PREFIX) -> None:
+    """Remove throwaway directories named ``prefix*`` older than a day: a run killed hard
+    never reaches its own cleanup. Younger ones may belong to a review still running
+    (ORACLES-REVIEW 56b, 77). Gateway mode's config directories by default."""
     import shutil
     import tempfile
     import time
 
     cutoff = time.time() - _STALE_CONFIG_DIR_S
-    for path in Path(tempfile.gettempdir()).glob(f"{_CONFIG_DIR_PREFIX}*"):
+    for path in Path(tempfile.gettempdir()).glob(f"{prefix}*"):
         try:
             if path.is_dir() and path.stat().st_mtime < cutoff:
                 shutil.rmtree(path, ignore_errors=True)
@@ -515,7 +527,7 @@ def _redact(text: str, secrets) -> str:
 
 
 def _sdk_transport(*, prompt: str, options: dict, api_key: str | None,
-                   gateway: Gateway | None = None) -> str:
+                   gateway: Gateway | None = None, copilot: Copilot | None = None) -> str:
     """Default transport: one isolated agent turn, returning its text.
 
     Imported lazily and run to completion synchronously — a review is one request/response,
@@ -632,12 +644,14 @@ def _dispatch(prompt: str, request, transport=None, system_prompt: str = SYSTEM_
 
     Shared by every inferential check, so the credential and isolation rules cannot differ
     between them. ``request`` carries ``api_key``, ``use_subscription``, ``gateway``,
-    ``model`` and ``max_tokens``.
+    ``copilot``, ``model`` and ``max_tokens``.
     """
     gateway = request.gateway
+    copilot = request.copilot
     given = [name for name, on in (("an API key", request.api_key),
                                    ("subscription mode", request.use_subscription),
-                                   ("a gateway", gateway is not None)) if on]
+                                   ("a gateway", gateway is not None),
+                                   ("Copilot mode", copilot is not None)) if on]
     if len(given) > 1:
         raise ReviewError(
             f"{' and '.join(given)} were given together, so it is unclear which credential "
@@ -651,10 +665,14 @@ def _dispatch(prompt: str, request, transport=None, system_prompt: str = SYSTEM_
             "tool on the machine, so setting it would shadow your interactive sign-in. "
             "To use your own logged-in subscription instead, ask for it "
             "explicitly with use_subscription=True; for the gateway this environment "
-            "routes through, gateway=gateway_from_env()."
+            "routes through, gateway=gateway_from_env(); for a GitHub token through "
+            "Copilot, copilot=reqlite.copilot.copilot_from_env()."
         )
 
-    if gateway is not None:
+    if copilot is not None:
+        from reqlite import copilot as copilot_mod
+        mode, reason = "copilot", copilot_mod.copilot_refusal()
+    elif gateway is not None:
         mode, reason = "gateway", gateway_refusal()
     elif request.use_subscription:
         mode, reason = "subscription", subscription_refusal()
@@ -666,20 +684,25 @@ def _dispatch(prompt: str, request, transport=None, system_prompt: str = SYSTEM_
             f"{mode}-billed review is not available in this environment."
         )
 
-    if transport is None:
-        _load_sdk()                      # fail on the missing extra before dispatching
+    if transport is None and copilot is not None:
+        copilot_mod.load_sdk()           # fail on the missing extra before dispatching
+        transport = copilot_mod.transport
+    elif transport is None:
+        _load_sdk()
         transport = _sdk_transport
 
     # Error text reaches stderr and from there the calling agent's transcript, so every
     # credential is scrubbed from every message that leaves here (ORACLES-REVIEW 43, 59).
     key = request.api_key if mode == "key" else None
-    secrets = gateway.secrets if gateway is not None else (key,)
+    secrets = (gateway.secrets if gateway is not None
+               else (copilot.token,) if copilot is not None else (key,))
     try:
         return transport(
             prompt=prompt,
             options=_options(request, system_prompt),
             api_key=key,
             gateway=gateway,
+            copilot=copilot,
         )
     except ReviewError as e:
         # `from None`: a chained cause would carry the unredacted text into any traceback.

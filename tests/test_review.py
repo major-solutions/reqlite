@@ -64,9 +64,9 @@ class FakeTransport:
         self._raises = raises
         self.calls = []
 
-    def __call__(self, *, prompt, options, api_key, gateway=None):
+    def __call__(self, *, prompt, options, api_key, gateway=None, copilot=None):
         self.calls.append({"prompt": prompt, "options": options, "api_key": api_key,
-                           "gateway": gateway})
+                           "gateway": gateway, "copilot": copilot})
         if self._raises is not None:
             raise self._raises
         return self._response

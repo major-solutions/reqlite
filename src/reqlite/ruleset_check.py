@@ -22,7 +22,8 @@ import re
 from reqlite.check import id_pattern_hazard
 from reqlite.parse import parse_findings
 from reqlite.query import DIRECTIONS, REDUCERS, combine_errors, self_dimensions
-from reqlite.review import DEFAULT_MODEL, Gateway, ReviewError, _dispatch, _ruleset_path
+from reqlite.review import (DEFAULT_MODEL, Copilot, Gateway, ReviewError, _dispatch,
+                            _ruleset_path)
 from reqlite.trace import config_errors
 
 
@@ -40,7 +41,7 @@ class RulesetFinding:
 @dataclass(frozen=True)
 class RulesetCheckRequest:
     """Credential rules as ``ReviewRequest`` (SRC-072): exactly one of ``api_key``,
-    ``use_subscription`` and ``gateway``. ``timeout_s`` is longer than an item review's 300 s: the input is
+    ``use_subscription``, ``gateway`` and ``copilot``. ``timeout_s`` is longer than an item review's 300 s: the input is
     the whole ruleset plus every quality prompt, and one call measured 147–306 s with three
     running at once (ORACLES-RULESET 29b)."""
 
@@ -50,6 +51,7 @@ class RulesetCheckRequest:
     max_tokens: int = 16384
     use_subscription: bool = False
     gateway: Gateway | None = None
+    copilot: Copilot | None = None
     timeout_s: float = 900
 
 

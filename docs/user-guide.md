@@ -102,7 +102,7 @@ the engine for you. Every command also works directly from the terminal, without
 through a pinned release:
 
 ```bash
-uvx --from "git+https://github.com/major-solutions/reqlite@v0.1.7" reqlite <command>
+uvx --from "git+https://github.com/major-solutions/reqlite@v0.1.8" reqlite <command>
 ```
 
 The plugin's own copy lives in Claude Code's plugin cache under a path that changes with
@@ -395,7 +395,8 @@ Ask Claude to *"review FR-012"*, or use `/reqlite:review FR-012`.
 
 - **Who pays.** By default, the Anthropic API key in `REQLITE_API_KEY` (see *Setting up
   a key* below). `--gateway` sends it through your company's gateway or cloud provider
-  (see *Through a company gateway* below). The skill asks once per conversation before
+  (see *Through a company gateway* below), and `--copilot` bills a GitHub token through
+  Copilot (see *Through GitHub Copilot* below). The skill asks once per conversation before
   the first review, and again before more than five.
 - **What you get back.** A JSON list of findings, each with a category, a summary and its
   reasoning. Your type's prompt defines the categories. This repository's FR prompt, for
@@ -478,6 +479,55 @@ instead, and the review is billed to whatever it routes to.
   a wrong gateway setting fails within seconds.
 - `reqlite doctor` has a `gateway review` line (pass it the same `--gateway-…` options).
   It shows the kind of gateway and the model, never the URL or the key.
+
+### Through GitHub Copilot
+
+`--copilot` bills the review to a GitHub token through the GitHub Copilot SDK, with no
+Anthropic key involved. A personal token bills your Copilot account. In GitHub Actions,
+the workflow's own `GITHUB_TOKEN` bills the organisation that owns the repository, the
+same way Copilot's own pull-request reviews do.
+
+- **Install the extra.** Copilot mode needs `reqlite[copilot]`, which is separate from
+  `reqlite[review]`. The first run downloads the Copilot runtime (about 200 MB).
+- **The token comes from `REQLITE_GITHUB_TOKEN`,** or from the variable
+  `--copilot-token-env NAME` names. reqlite does not read `GH_TOKEN` or `GITHUB_TOKEN`
+  by default, because those also change how `gh` and other tools sign in. In a workflow,
+  map the token into the step:
+
+  ```yaml
+  permissions:
+    contents: read
+    copilot-requests: write
+  # ...and in the step:
+  env:
+    REQLITE_GITHUB_TOKEN: ${{ github.token }}
+  ```
+
+  Without `copilot-requests: write` the token is refused with "does not have the Copilot
+  Requests permission". The organisation must also have a Copilot plan with the policy
+  **Allow use of Copilot CLI billed to the organization** enabled; otherwise the request
+  is refused with that policy's name. Both refusals come before anything is billed.
+
+- **The model id.** Copilot has its own model ids, for example `claude-opus-5.5` where
+  Anthropic writes `claude-opus-5-5`. The default is `claude-opus-5.5`; `--model` takes
+  any id your Copilot plan offers, exactly as Copilot writes it. A model your plan does
+  not offer is refused before anything is billed, with the list of ids it does offer.
+  Copilot Free offered no model at all when tested.
+- **Long prompts.** Where a model's long-context tier costs the same as its default
+  tier, as for `claude-opus-5.5`, reqlite always uses it, which lifts the prompt limit
+  from 200k to 1M tokens. For a model whose long tier costs more, reqlite uses it only
+  when the prompt would not fit otherwise.
+- **What it guarantees.** The review runs in a Copilot session with reqlite's own system
+  prompt, no tools, no MCP servers, and none of your Copilot configuration, instructions,
+  skills or hooks. Before anything is billed, reqlite checks that the runtime signed in
+  with the token you gave, and that the session really has no MCP server and no tool. A
+  filtered or cut-off answer, or one from a different model, is reported as a failure
+  instead of being shown as findings. reqlite prints who paid on stderr: your account,
+  or, for a workflow token, the organisation.
+- **Cost.** Copilot bills each review as a premium request at the model's multiplier,
+  plus credits by tokens. Large consistency chains cost the most.
+- `reqlite doctor` has a `copilot review` line (pass it `--copilot-token-env` if you use
+  another variable). It shows the SDK and runtime versions, never the token.
 
 ### Checking an item against its chain
 
@@ -756,14 +806,18 @@ test.
   is stored in the Keychain, and it is not yet verified that the review process cannot
   reach it there. Bedrock and Vertex are supported but not yet tested against the real
   services.
+- **Copilot mode is new.** Its findings have not yet been compared with the Claude
+  path's on the same items, and the Copilot runtime adds the current date and time in
+  front of every prompt. Under a workflow's `GITHUB_TOKEN`, reqlite can confirm that the
+  token paid but not which account is behind it, because such tokens have no login.
 - **The commit check covers agent commits made through the plugin.** Human commits are
   covered only if you add a git pre-commit hook; reqlite does not install one for you.
   Save this as `.git/hooks/pre-commit` (and make it executable on macOS and Linux):
 
   ```sh
   #!/bin/sh
-  exec uvx --quiet --from "git+https://github.com/major-solutions/reqlite@v0.1.7" \
-    --exclude-newer 2026-10-24 reqlite check --staged graph
+  exec uvx --quiet --from "git+https://github.com/major-solutions/reqlite@v0.1.8" \
+    --exclude-newer 2026-11-21 reqlite check --staged graph
   ```
 
   It needs `uv` on the PATH git runs hooks with. The version is pinned, so it does not

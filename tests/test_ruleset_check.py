@@ -82,9 +82,9 @@ class FakeTransport:
         self._raises = raises
         self.calls = []
 
-    def __call__(self, *, prompt, options, api_key, gateway=None):
+    def __call__(self, *, prompt, options, api_key, gateway=None, copilot=None):
         self.calls.append({"prompt": prompt, "options": options, "api_key": api_key,
-                           "gateway": gateway})
+                           "gateway": gateway, "copilot": copilot})
         if self._raises is not None:
             raise self._raises
         return self._response
@@ -590,4 +590,24 @@ def test_oracle_review_62_algorithmic_refuses_gateway(tmp_path, monkeypatch):
     r = _invoke(str(_project(tmp_path)), "--algorithmic", "--gateway")
     assert r.exit_code == 1
     assert "--algorithmic" in r.stderr and "--gateway" in r.stderr
+    assert t.calls == []
+
+
+def test_oracle_review_80_check_ruleset_takes_copilot(tmp_path, monkeypatch):
+    """ORACLES-REVIEW 80: copilot mode reaches this command's runner too."""
+    import reqlite.copilot as C
+    monkeypatch.setenv("REQLITE_GITHUB_TOKEN", "ghp_test0123456789abcdef")
+    t = FakeTransport(_semantic())
+    monkeypatch.setattr(C, "load_sdk", lambda: (object, object))
+    monkeypatch.setattr(C, "transport", t)
+    r = _invoke(str(_project(tmp_path)), "--copilot")
+    assert r.exit_code == 0, r.output
+    assert t.last["copilot"].token == "ghp_test0123456789abcdef"
+
+
+def test_oracle_review_80_algorithmic_refuses_copilot(tmp_path, monkeypatch):
+    t = _cli_transport(monkeypatch, FakeTransport(_semantic()))
+    r = _invoke(str(_project(tmp_path)), "--algorithmic", "--copilot")
+    assert r.exit_code == 1
+    assert "--algorithmic" in r.stderr and "--copilot" in r.stderr
     assert t.calls == []

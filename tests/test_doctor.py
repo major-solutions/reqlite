@@ -398,3 +398,64 @@ def test_oracle_22_gateway_key_env_checks_presence_only(tmp_path, monkeypatch, v
     assert "GW" in line
     assert line.startswith("[ok]" if value else "[warn]")
     assert GW_SECRET not in result.output
+
+
+# --- Copilot review (ORACLES-DOCTOR 23-24) ---
+
+COPILOT_TOKEN = "ghp_doctor0123456789abcdefTOKEN"
+
+
+def _copilot_line(output):
+    return next(line for line in output.splitlines() if "copilot review" in line)
+
+
+def _copilot_present(monkeypatch):
+    import reqlite.copilot as C
+    monkeypatch.setattr(C, "load_sdk", lambda: (object, object))
+    monkeypatch.setattr(C, "sdk_versions", lambda: ("7.7.7", "6.6.6"))
+
+
+def test_oracle_23_missing_copilot_extra_warns_naming_it(tmp_path, monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, "copilot", None)
+    result = runner.invoke(app, ["doctor", str(_healthy(tmp_path))])
+    assert result.exit_code == 0, result.output
+    line = _copilot_line(result.output)
+    assert line.startswith("[warn]") and "[copilot]" in line
+
+
+def test_oracle_23_token_set_is_ok_with_versions_never_the_value(tmp_path, monkeypatch):
+    _copilot_present(monkeypatch)
+    monkeypatch.setenv("REQLITE_GITHUB_TOKEN", COPILOT_TOKEN)
+    result = runner.invoke(app, ["doctor", str(_healthy(tmp_path))])
+    line = _copilot_line(result.output)
+    assert line.startswith("[ok]")
+    assert "REQLITE_GITHUB_TOKEN" in line and "7.7.7" in line and "6.6.6" in line
+    assert COPILOT_TOKEN not in result.output
+
+
+def test_oracle_23_token_unset_warns_naming_the_variable(tmp_path, monkeypatch):
+    _copilot_present(monkeypatch)
+    result = runner.invoke(app, ["doctor", str(_healthy(tmp_path))])
+    line = _copilot_line(result.output)
+    assert line.startswith("[warn]") and "REQLITE_GITHUB_TOKEN" in line
+
+
+def test_oracle_23_refused_environment_warns_with_the_runners_reason(tmp_path, monkeypatch):
+    import reqlite.copilot as C
+    _copilot_present(monkeypatch)
+    monkeypatch.setenv("REQLITE_GITHUB_TOKEN", COPILOT_TOKEN)
+    monkeypatch.setenv("COPILOT_CLI_PATH", "/elsewhere/copilot")
+    result = runner.invoke(app, ["doctor", str(_healthy(tmp_path))])
+    line = _copilot_line(result.output)
+    assert line.startswith("[warn]") and C.copilot_refusal() in line
+
+
+def test_oracle_24_copilot_token_env_checks_that_variable(tmp_path, monkeypatch):
+    _copilot_present(monkeypatch)
+    monkeypatch.setenv("GH_CI", COPILOT_TOKEN)
+    result = runner.invoke(app, ["doctor", str(_healthy(tmp_path)),
+                                 "--copilot-token-env", "GH_CI"])
+    line = _copilot_line(result.output)
+    assert line.startswith("[ok]") and "GH_CI" in line
+    assert COPILOT_TOKEN not in result.output

@@ -14,7 +14,7 @@ would be neither independent nor reproducible.
 
 ## Ask before the first review: who pays
 
-Two credentials can pay. **Offer the key first**: it is the default.
+Three credentials can pay. **Offer the key first**: it is the default.
 
 - **An Anthropic API key** (default), read from the environment variable
   `REQLITE_API_KEY`, or from the variable `--api-key-env NAME` names. Billed to the
@@ -23,9 +23,14 @@ Two credentials can pay. **Offer the key first**: it is the default.
   (`ANTHROPIC_BASE_URL`), Bedrock or Vertex. Billed to whatever that gateway routes to,
   normally the same thing that pays for this Claude Code session. Where a company routes
   Claude through a gateway, it is usually the only path the user may send items over.
+- **A GitHub token through GitHub Copilot** (`--copilot`), read from
+  `REQLITE_GITHUB_TOKEN`, or from the variable `--copilot-token-env NAME` names. Billed
+  to that token's Copilot account; an organisation's workflow token bills the
+  organisation. Copilot has its own model ids (default `claude-opus-5.5`); pass
+  `--model` only with an id the user gives, exactly as written.
 
-Run `reqlite doctor` (below) **before** asking. It has a line for each: `key review` and
-`gateway review`. Offer only the modes whose line is `[ok]`; a
+Run `reqlite doctor` (below) **before** asking. It has a line for each: `key review`,
+`gateway review` and `copilot review`. Offer only the modes whose line is `[ok]`; a
 `[warn]` line says why that mode cannot run. If none is `[ok]`, no inferential check can
 run here: say so and why, do not ask about billing or plan runs, and offer what does run
 here, the algorithmic commands of the `reqlite` skill. The key line checks only that the
@@ -43,7 +48,11 @@ gateway line says it is not set, ask the user for the model id their gateway use
 Before the first review in a conversation, say who will pay and get a yes. Do not assume
 it from an earlier conversation.
 
-## The key: handle its name, never its value
+## The key or token: handle its name, never its value
+
+The rules below are written for the API key; they apply unchanged to a gateway key and
+to the GitHub token copilot mode reads, with the token's own setup: a token the user
+creates on GitHub and stores in `REQLITE_GITHUB_TOKEN` the same way.
 
 - **Never ask for the key, and never accept it in the conversation.** Everything here is
   stored in the session transcript and re-sent with every turn. If the user pastes a key
@@ -71,27 +80,32 @@ it from an earlier conversation.
 ## Run it
 
 ```
-uvx --from "${CLAUDE_PLUGIN_ROOT}[review]" --exclude-newer 2026-10-24 reqlite review <ITEM-ID> [graph_dir] [--api-key-env NAME | --gateway]
+uvx --from "${CLAUDE_PLUGIN_ROOT}[review,copilot]" --exclude-newer 2026-11-21 --exclude-newer-package microsoft-copilot-sdk=2026-11-28 reqlite review <ITEM-ID> [graph_dir] [--api-key-env NAME | --gateway | --copilot]
 ```
 
 - If `uvx` is not found, stop and tell the user reqlite needs uv
   (https://docs.astral.sh/uv/).
 - If you have not yet, run `reqlite doctor` first (same invocation, command `doctor`; add
-  `--api-key-env NAME` if the key is in another variable, or the `--gateway-…` options the
-  review will use) and stop on any `[fail]`. The review extra and the chosen mode's line
-  must both show `[ok]`.
+  `--api-key-env NAME` if the key is in another variable, the `--gateway-…` options the
+  review will use, or `--copilot-token-env NAME`) and stop on any `[fail]`. The chosen
+  mode's line must show `[ok]`, and for key and gateway mode the review extra too.
 - **Never change environment variables to get past a refusal.** If the review refuses
   because the environment routes elsewhere (a gateway, a cloud provider, another
-  account's token), that routing is the user's: offer `--gateway` if its doctor line is
-  `[ok]`, otherwise report the refusal and stop. The same holds for a missing key: report
+  account's token, a Copilot runtime other than the pinned one), that routing is the
+  user's: offer `--gateway` or `--copilot` if its doctor line is `[ok]`, otherwise report
+  the refusal and stop. The same holds for a missing key: report
   it and give the setup steps above; do not set it.
 - A refusal saying the review process reported a different credential source means the
   result was discarded because it might have been billed to the wrong account. Report
-  it; do not retry in the other mode without asking.
+  it; do not retry in the other mode without asking. In copilot mode the same holds for
+  a refusal about MCP servers, tools, a content filter, a cut-off answer or a different
+  model: report it, never present the discarded text as findings.
+- In copilot mode, stderr names who paid. Pass that line on with the result.
 - `graph_dir` defaults to `graph`, relative to the working directory; pass it when the
   graph is elsewhere.
 - The first inferential run in an environment downloads the review extra (the agent SDK
-  with its bundled CLI, large). Expect the first call to take longer.
+  with its bundled CLI, large). The first copilot-mode run also downloads the Copilot
+  runtime (about 200 MB). Expect the first call to take longer.
 - Runs may go in parallel; three at once were measured to work. Each counts toward the
   rules here, and many at once can hit the account's rate limit.
 - The item must exist as a file in the graph. To review an unsaved draft, offer to write
@@ -139,7 +153,7 @@ Every item finding inherits the ruleset's defects, so check a new or changed rul
 before trusting item reviews on it.
 
 ```
-uvx --from "${CLAUDE_PLUGIN_ROOT}[review]" --exclude-newer 2026-10-24 reqlite check-ruleset [graph_dir] [--api-key-env NAME | --gateway]
+uvx --from "${CLAUDE_PLUGIN_ROOT}[review,copilot]" --exclude-newer 2026-11-21 --exclude-newer-package microsoft-copilot-sdk=2026-11-28 reqlite check-ruleset [graph_dir] [--api-key-env NAME | --gateway | --copilot]
 ```
 
 - It runs the free deterministic half first (prompt files, `id_pattern`, prefix rules,
@@ -171,7 +185,7 @@ stale references and gaps. The categories come from the project's consistency pr
 (`ruleset.json` → `prompts.consistency`).
 
 ```
-uvx --from "${CLAUDE_PLUGIN_ROOT}[review]" --exclude-newer 2026-10-24 reqlite consistency <ITEM-ID> [graph_dir] [--api-key-env NAME | --gateway] [--depth N]
+uvx --from "${CLAUDE_PLUGIN_ROOT}[review,copilot]" --exclude-newer 2026-11-21 --exclude-newer-package microsoft-copilot-sdk=2026-11-28 reqlite consistency <ITEM-ID> [graph_dir] [--api-key-env NAME | --gateway | --copilot] [--depth N]
 ```
 
 - **Review the chain's items first.** A contradiction between a sound item and a badly

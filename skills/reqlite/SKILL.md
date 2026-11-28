@@ -12,7 +12,7 @@ files. No database, no stored edges, no status field — the files are the syste
 ## Run every reqlite command this way
 
 ```
-uvx --from "${CLAUDE_PLUGIN_ROOT}" --exclude-newer 2026-10-24 reqlite <command> [args]
+uvx --from "${CLAUDE_PLUGIN_ROOT}" --exclude-newer 2026-11-21 reqlite <command> [args]
 ```
 
 Below, `reqlite <command>` means exactly that invocation. The reference files use the same

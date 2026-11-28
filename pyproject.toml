@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reqlite"
-version = "0.1.7"
+version = "0.1.8"
 description = "Lightweight post-LLM requirements management"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -29,6 +29,13 @@ dev = [
 # that re-runs those measurements, not something an install picks up on its own.
 review = [
     "claude-agent-sdk==0.2.165",
+]
+# #146, DD-040: inferential review billed to a GitHub token through the Copilot SDK.
+# Separate from `review`, so a Copilot-only install pulls no Claude SDK. Pinned exactly
+# for the same reason (DD-032): the SDK pins the runtime it downloads on first use, and
+# the isolation was measured against that pair (SDK 2.0.4, runtime 1.0.117).
+copilot = [
+    "microsoft-copilot-sdk==2.0.4",
 ]
 
 [project.scripts]

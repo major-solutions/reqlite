@@ -71,6 +71,26 @@ def test_every_invocation_shares_one_cutoff_date():
     assert len(dates) == 1, dates
 
 
+EXEMPTION = re.compile(r"--exclude-newer-package (\S+)=(\d{4}-\d{2}-\d{2})(?=\s)")
+
+
+def test_only_copilot_invocations_exempt_only_the_copilot_sdk():
+    """DD-040: the Copilot SDK pin is younger than the shared cutoff, and the owner chose to
+    exempt that one package rather than move the cutoff for every dependency. Every
+    invocation that installs the copilot extra carries the exemption, nothing else carries
+    one, and it names that package alone, at one date."""
+    lines = [line for _, line in _skill_invocations()] + list(_hook_invocations())
+    copilot = [line for line in lines if re.search(r"\[[^\]]*copilot[^\]]*\]", line)]
+    assert copilot, "test premise: the review skill installs the copilot extra"
+    for line in lines:
+        found = EXEMPTION.findall(line)
+        if line in copilot:
+            assert [name for name, _ in found] == ["microsoft-copilot-sdk"], line
+        else:
+            assert found == [], line
+    assert len({date for line in copilot for _, date in EXEMPTION.findall(line)}) == 1
+
+
 def test_hooks_are_shell_form_with_the_plugin_root_quoted():
     """Clients older than Claude Code 2.1.139, and VS Code's agents, drop exec-form `args`
     and ran bare `uvx`, whose exit 2 blocked every Bash call (issues #78, #85). A shell-form
